@@ -93,3 +93,23 @@ input[type=file].error + .rd-order-file__btn{outline:2px solid #dc2626;outline-o
 .rd-order-phone{display:flex!important;flex-direction:row!important;gap:.75rem}
 .rd-order-phone .rd-phone-code{width:6.5rem!important;flex:none!important;min-width:0}
 .rd-order-phone #whatsapp{flex:1 1 auto!important;min-width:0}
+/* review step on phones: nothing may be wider than the card (long file names, e-mails, addresses) */
+.rd-review__grid{grid-template-columns:minmax(0,1fr)}
+@media(min-width:640px){.rd-review__grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.rd-review__item{min-width:0}
+.rd-review__item p{overflow-wrap:anywhere}
+.rd-files{max-width:100%}
+@media(max-width:480px){
+  .rd-files__row{gap:.6rem;padding:.65rem .75rem}
+  .rd-files__icon{display:none}
+  .rd-files__label{font-size:.8125rem}
+  .rd-files__badge{padding:.15rem .5rem;font-size:.6875rem}
+}
+
+/* minors from outside the EU/EEA: contact us first */
+.rd-minor-blocked{display:flex;flex-direction:column;gap:.35rem;margin-top:1.5rem;padding:1rem 1.1rem;border:1px solid #fcd34d;background:#fffbeb;border-radius:.75rem;color:#78350f;font-size:.875rem;line-height:1.5}
+.rd-minor-blocked[hidden]{display:none!important}
+.rd-minor-blocked strong{color:#92400e}
+.rd-minor-blocked a{color:#1d4ed8;font-weight:700;text-decoration:underline}
+/* professional licence number under the team members' role */
+.rd-licence{margin-top:.25rem;font-size:.75rem;line-height:1.2;color:#6b7280;font-weight:500;letter-spacing:.01em}

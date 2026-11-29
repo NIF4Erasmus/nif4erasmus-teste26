@@ -330,6 +330,10 @@ document.addEventListener("DOMContentLoaded", () => {
       if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) age--;
       return age < 18;
     }
+    // Minors whose EU/EEA answer is "No": we ask the client to contact us first (no payment for now)
+    function minorNonEuBlocked() {
+      return isMinor() && isNonEu();
+    }
     function isNonEu() {
       const r = form.querySelector('input[name="isEuCitizen"]:checked');
       return !!r && r.value === "no";
@@ -455,10 +459,13 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     function refreshConditionals() {
       refreshDob();
-      setBlock("visaBlock", isNonEu(), ["visaFile"]);
-      setBlock("minorBlock", isMinor(), ["birthCertificate", "parentPassport"]);
-      const nonEuNote = el("minorNonEuNote");
-      if (nonEuNote) nonEuNote.hidden = !isNonEu();
+      const blocked = minorNonEuBlocked();
+      setBlock("visaBlock", isNonEu() && !blocked, ["visaFile"]);
+      setBlock("minorBlock", isMinor() && !blocked, ["birthCertificate", "parentPassport"]);
+      const bn = el("minorBlockedNote");
+      if (bn) bn.hidden = !blocked;
+      const an = el("minorAddressNote");
+      if (an) an.hidden = !isMinor();
       applyServiceRules();
       refreshExpiry();
       const otherBox = el("other");
@@ -476,6 +483,8 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
     function refreshGates() {
+      const n2 = form.querySelector('.form-section[data-step="2"] .next-btn');
+      if (n2) n2.classList.toggle("is-incomplete", minorNonEuBlocked());
       if (nextStep1Btn) {
         nextStep1Btn.classList.toggle(
           "is-incomplete",
@@ -602,9 +611,15 @@ document.addEventListener("DOMContentLoaded", () => {
           if (msg) return { el: f, msg: msg };
         }
       }
+      if (step === 2 && minorNonEuBlocked()) {
+        return {
+          list: ["Minors from outside the EU/EEA: please contact us at info@nif4erasmus.com before continuing."],
+          el: null,
+        };
+      }
       const missing = missingList(step).map((m) =>
         m === "Document Expiry Date" && isExpired()
-          ? "Document Expiry Date (must be valid for at least 7 more days)"
+          ? "Document Expiry Date (please check this date)"
           : m === "Country code" && val("phoneCode")
           ? "Country code (choose one from the list)"
           : m
