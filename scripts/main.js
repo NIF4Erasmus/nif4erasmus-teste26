@@ -359,10 +359,10 @@ document.addEventListener("DOMContentLoaded", () => {
       const day = String(d.getDate()).padStart(2, "0");
       return d.getFullYear() + "-" + m + "-" + day;
     }
-    // Document must be valid for at least 7 more days from the day of filling
+    // Document must be valid for at least 15 more days from the day of filling
     function minExpiryISO() {
       const d = new Date();
-      d.setDate(d.getDate() + 7);
+      d.setDate(d.getDate() + 15);
       const m = String(d.getMonth() + 1).padStart(2, "0");
       const day = String(d.getDate()).padStart(2, "0");
       return d.getFullYear() + "-" + m + "-" + day;
@@ -380,6 +380,8 @@ document.addEventListener("DOMContentLoaded", () => {
       const input = el("documentExpiry");
       if (!input) return;
       const bad = isExpired();
+      // Block "Next" while the document is expired / valid for less than 15 days
+      input.setCustomValidity(bad ? "Please check the expiry date of your document." : "");
       const hint = el("expiryHint");
       if (hint && hint.hidden === bad) hint.hidden = !bad;
       const w = input.closest(".rd-date");
@@ -399,10 +401,44 @@ document.addEventListener("DOMContentLoaded", () => {
       dob.setCustomValidity(msg);
     }
     // Country-code field: must be one of the options of the list
+    // Browser autofill sometimes drops the whole phone number into the "Code" box. Tidy it up:
+    // a full number is split into code + number, a bare "351" becomes "+351".
+    function normalizePhoneFields() {
+      const pc = el("phoneCode");
+      const wa = el("whatsapp");
+      const list = el("phoneCodeList");
+      if (!pc || !wa || !list) return;
+      const codes = Array.from(list.options).map((o) => o.value.split(" ")[0]);
+      const digitsOf = (c) => c.replace(/\D/g, "");
+      const split = (raw) => {
+        const clean = raw.replace(/[^\d+]/g, "");
+        const d = clean.replace(/\D/g, "");
+        let best = null;
+        codes.forEach((c) => {
+          const cd = digitsOf(c);
+          if (cd && d.startsWith(cd) && d.length > cd.length && (!best || cd.length > digitsOf(best).length)) best = c;
+        });
+        return best ? { code: best, rest: d.slice(digitsOf(best).length) } : null;
+      };
+      let v = pc.value.trim();
+      if (/^\d{1,4}$/.test(v)) { pc.value = "+" + v; v = pc.value; }
+      const looksLikeNumber = v.replace(/\D/g, "").length >= 7 && !/[A-Za-z]/.test(v);
+      if (looksLikeNumber) {
+        const sp = split(v);
+        pc.value = sp ? sp.code : "";
+        if (!wa.value.trim()) wa.value = sp ? sp.rest : v.replace(/[^\d]/g, "");
+      }
+      const w = wa.value.trim();
+      if (w.charAt(0) === "+" && !pc.value.trim()) {
+        const sp = split(w);
+        if (sp) { pc.value = sp.code; wa.value = sp.rest; }
+      }
+    }
     function refreshPhoneCode() {
       const input = el("phoneCode");
       const list = el("phoneCodeList");
       if (!input || !list) return;
+      normalizePhoneFields();
       const ok = Array.from(list.options).some((o) => o.value === input.value || o.value.split(" ")[0] === input.value.trim());
       input.setCustomValidity(!input.value || ok ? "" : "Please choose a country code from the list.");
     }
@@ -601,6 +637,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     function findInvalid(step) {
+      refreshExpiry();
       const section = form.querySelector('.form-section[data-step="' + step + '"]');
       if (!section) return null;
       const fields = section.querySelectorAll("input, select, textarea");
@@ -760,7 +797,7 @@ document.addEventListener("DOMContentLoaded", () => {
     form.addEventListener("input", (e) => {
       if (e.target && e.target.id === "dateOfBirth") { refreshDob(); refreshConditionals(); }
       if (e.target && e.target.id === "documentExpiry") refreshExpiry();
-      if (e.target && e.target.id === "phoneCode") refreshPhoneCode();
+      if (e.target && (e.target.id === "phoneCode" || e.target.id === "whatsapp")) refreshPhoneCode();
     });
     // filename display next to the "Choose File" pill (cosmetic)
     form.querySelectorAll('input[type="file"]').forEach((input) => {
@@ -834,32 +871,32 @@ document.addEventListener("DOMContentLoaded", () => {
         const nonEu = isNonEu();
         const minor = isMinor();
 
-        // 1) Upload documents to Firebase Storage (same folder convention as before)
-        const total = 2 + (nonEu ? 1 : 0) + (minor ? 2 : 0);
-        let done = 0;
-        const progress = () => {
-          submitBtn.innerHTML = "Uploading documents (" + Math.min(++done, total) + "/" + total + ")<span class=\"dot-anim\"></span>";
-        };
-        await uploadFile(el("idCard").files[0], folder + "id-card-" + ts);
-        progress();
-        await uploadFile(el("proofOfAddressInput").files[0], folder + "proof-address-" + ts);
-        progress();
-        if (nonEu) {
-          await uploadFile(el("visaFile").files[0], folder + "visa-residence-permit-" + ts);
-          progress();
-        }
+        // 1) Upload documents to Firebase Storage (same folder convention as before) — all files in parallel
+        const jobs = [
+          [el("idCard").files[0], folder + "id-card-" + ts],
+          [el("proofOfAddressInput").files[0], folder + "proof-address-" + ts],
+        ];
+        if (nonEu) jobs.push([el("visaFile").files[0], folder + "visa-residence-permit-" + ts]);
         if (minor) {
-          await uploadFile(el("birthCertificate").files[0], folder + "birth-certificate-" + ts);
-          progress();
+          jobs.push([el("birthCertificate").files[0], folder + "birth-certificate-" + ts]);
           const pFiles = Array.from(el("parentPassport").files).slice(0, 2);
-          for (let i = 0; i < pFiles.length; i++) {
-            await uploadFile(
-              pFiles[i],
-              folder + "parent-passport" + (pFiles.length > 1 ? "-" + (i + 1) : "") + "-" + ts
-            );
-          }
-          progress();
+          pFiles.forEach((f, i) => {
+            jobs.push([f, folder + "parent-passport" + (pFiles.length > 1 ? "-" + (i + 1) : "") + "-" + ts]);
+          });
         }
+        let done = 0;
+        const show = () => {
+          submitBtn.innerHTML = "Uploading documents (" + done + "/" + jobs.length + ")<span class=\"dot-anim\"></span>";
+        };
+        show();
+        await Promise.all(
+          jobs.map((j) =>
+            uploadFile(j[0], j[1]).then(() => {
+              done++;
+              show();
+            })
+          )
+        );
 
         const firebaseConsoleUrl =
           "https://console.firebase.google.com/u/0/project/nif4erasmus-3fb80/storage/nif4erasmus-3fb80.firebasestorage.app/files/~2Fdocuments~2F" +
